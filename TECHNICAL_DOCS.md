@@ -454,6 +454,10 @@ campaign_changes_log  (audit trail, 90-day rolling retention)
   id, campaign_id, user_id, change_type  INSERT|UPDATE|DELETE
   old_data (JSONB), new_data (JSONB), changed_fields
   user_email, user_name, created_at
+  -- campaign_id is a FK to campaigns (ON DELETE SET NULL). A DELETE row is written
+  -- after the campaign is gone, so it carries campaign_id NULL and the deleted id in
+  -- old_data.deleted_campaign_id (before 2026-12-03 every DELETE log insert failed the
+  -- FK silently, so no deletion before then was ever recorded).
 
 weekly_refresh_log  (cron job audit)
   id, completed_at, created_by, triggered_by
