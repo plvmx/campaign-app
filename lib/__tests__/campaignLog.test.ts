@@ -92,6 +92,16 @@ describe('logCampaignChange', () => {
     expect(rows[0].old_data).toEqual({ deleted_campaign_id: 'campaign-1', state: 'VIC', place: 'Melbourne' });
   });
 
+  it('still records the deleted id when the old values could not be fetched', async () => {
+    const builder = makeInsertBuilder();
+    mockFrom.mockReturnValue(builder);
+
+    await logCampaignChange('campaign-1', 'DELETE', null, null);
+
+    const [[rows]] = builder.insert.mock.calls;
+    expect(rows[0].old_data).toEqual({ deleted_campaign_id: 'campaign-1' });
+  });
+
   it('logs an UPDATE with only the fields that actually changed', async () => {
     const builder = makeInsertBuilder();
     mockFrom.mockReturnValue(builder);

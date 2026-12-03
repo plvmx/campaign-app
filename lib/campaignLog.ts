@@ -118,6 +118,11 @@ export async function logCampaignChange(
         : loggableOldData;
     }
 
+    // A DELETE always records which campaign went, even if its old values couldn't be fetched.
+    if (changeType === 'DELETE' && campaignId && !logEntry.old_data) {
+      logEntry.old_data = { deleted_campaign_id: campaignId };
+    }
+
     // Add new_data for INSERT/UPDATE
     if ((changeType === 'INSERT' || changeType === 'UPDATE') && newData) {
       // Remove internal fields from logged data
