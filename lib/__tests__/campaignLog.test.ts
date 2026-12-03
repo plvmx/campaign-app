@@ -73,8 +73,23 @@ describe('logCampaignChange', () => {
     await logCampaignChange('campaign-1', 'DELETE', { state: 'VIC', place: 'Melbourne' }, null);
 
     expect(builder.insert).toHaveBeenCalledWith([
-      expect.objectContaining({ change_type: 'DELETE', old_data: { state: 'VIC', place: 'Melbourne' } }),
+      expect.objectContaining({ change_type: 'DELETE' }),
     ]);
+  });
+
+  // Regression: campaign_changes_log.campaign_id is a foreign key to campaigns, and a DELETE
+  // is logged after the row is gone — so sending campaign_id made every DELETE log insert
+  // fail (23503) and no deletion had ever been recorded (found 2026-12-03, Wagga Wagga
+  // 24 Nov campaign deleted by accident with no trace in the log).
+  it('logs a DELETE without the foreign-keyed campaign_id, keeping the id in old_data', async () => {
+    const builder = makeInsertBuilder();
+    mockFrom.mockReturnValue(builder);
+
+    await logCampaignChange('campaign-1', 'DELETE', { id: 'campaign-1', state: 'VIC', place: 'Melbourne' }, null);
+
+    const [[rows]] = builder.insert.mock.calls;
+    expect(rows[0]).not.toHaveProperty('campaign_id');
+    expect(rows[0].old_data).toEqual({ deleted_campaign_id: 'campaign-1', state: 'VIC', place: 'Melbourne' });
   });
 
   it('logs an UPDATE with only the fields that actually changed', async () => {

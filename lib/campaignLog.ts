@@ -101,8 +101,11 @@ export async function logCampaignChange(
       user_name: userName,
     };
 
-    // Add campaign_id if available
-    if (campaignId) {
+    // Add campaign_id if available — except for a DELETE: campaign_changes_log.campaign_id
+    // is a foreign key to campaigns, and this runs after the row is gone, so the insert
+    // would be rejected (23503) and the deletion never recorded. The deleted id is kept
+    // in old_data.deleted_campaign_id instead.
+    if (campaignId && changeType !== 'DELETE') {
       logEntry.campaign_id = campaignId;
     }
 
@@ -110,7 +113,9 @@ export async function logCampaignChange(
     if ((changeType === 'UPDATE' || changeType === 'DELETE') && oldData) {
       // Remove internal fields from logged data
       const { id, created_at, updated_at, user_id, ...loggableOldData } = oldData;
-      logEntry.old_data = loggableOldData;
+      logEntry.old_data = changeType === 'DELETE' && campaignId
+        ? { deleted_campaign_id: campaignId, ...loggableOldData }
+        : loggableOldData;
     }
 
     // Add new_data for INSERT/UPDATE
