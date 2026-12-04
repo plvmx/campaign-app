@@ -14,6 +14,7 @@ import { calculateCampaignDates, formatDateForDb } from '@/lib/campaignDates';
 import type { CampaignRule } from '@/lib/types';
 import { evaluateRules } from '@/lib/campaignRules';
 import { getErrorMessage } from '@/lib/errorUtils';
+import { archiveCampaignsBefore } from './campaignArchiveService';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -250,8 +251,11 @@ export async function runWeeklyRefresh(
     }
 
     // -----------------------------------------------------------------------
-    // Always delete old campaigns (independent of whether anything was inserted)
+    // Always delete old campaigns (independent of whether anything was inserted).
+    // First keep a summary of each in campaign_history for the results
+    // reconciliation — if that copy fails it throws, so nothing is deleted.
     // -----------------------------------------------------------------------
+    await archiveCampaignsBefore(client, pastCampaignStartStr);
     const { data: deletedRows, error: deleteError } = await client
       .from('campaigns')
       .delete()

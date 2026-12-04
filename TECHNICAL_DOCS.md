@@ -222,6 +222,7 @@ campaign-app/
 │   │   ├── campaign-messages/      # Route: /admin/campaign-messages — per-date banner text
 │   │   ├── campaign-rules/         # Route: /admin/campaign-rules — recurring scheduling rules
 │   │   ├── campaigns-near-me/      # Route: /admin/campaigns-near-me — geolocation-filtered map
+│   │   ├── campaign-reconciliation/ # Route: /admin/campaign-reconciliation — past campaigns vs. results recorded (CSV of the missing)
 │   │   ├── campaign-reports/ # Route: /admin/campaign-reports (+ /edit-log) — search/filter/sort/edit every campaign report
 │   │   ├── campaign-report-locations/ # Route: /admin/campaign-report-locations — map sheet locations to a state and state_places place
 │   │   ├── check-registration/     # Route: /admin/check-registration — registry lookup by mobile/email (AD + 2FA)
@@ -269,7 +270,7 @@ campaign-app/
 │       │                                          #   propose-email, confirm-email, request-mfa-setup, complete-mfa-setup
 │       ├── leader/                                # check-registration, interest-counts, campaign-report, my-campaign-results (signed-in leaders)
 │       ├── registry/                              # manage-summary, manage-record, manage-edit-log, manage-whatsapp-invite-log, manage-registration-log (§17)
-│       ├── admin/{check-registration,stuck-leaders,tech-insights,reset-mfa,user-guide/upload-url}
+│       ├── admin/{check-registration,stuck-leaders,tech-insights,reset-mfa,user-guide/upload-url,campaign-reconciliation}
 │       ├── admin/geocode-address/route.ts
 │       ├── admin/geocode-place/route.ts
 │       ├── admin/invalidate-user-session/route.ts
@@ -505,6 +506,12 @@ legacy_report_visits
   campaign_ids[], leader, status 'sent' | 'failed' | 'skipped_no_mobile', error
   admin SELECT only; writes via service role
 
+campaign_history  (results reconciliation, §19.4)
+  campaign_id PK (the deleted campaign's id, no FK), date, state, place, site, time, leader, mobile,
+  category, names_recorded (COUNT of P/F/SP/IR names — never the names), counts_on_campaign,
+  campaign_created_at, archived_at. Written by the weekly refresh just before it deletes old
+  campaigns. Admin read/insert RLS (+ update/delete for /admin/backup restore); in BACKUP_TABLE_CONFIG
+
 campaign_report_edits  (Campaign Report project, §19.2)
   report_id -> campaign_reports, field, old_value, new_value, edited_by, edited_by_label, edited_at
   audit of hand edits from /admin/campaign-reports; admin read RLS; service-role writes; not backed up (log)
@@ -526,7 +533,7 @@ results_changes_log, campaign_messages, app_settings …  (see their create_*.sq
 
 The registry data lives in separate `staging` and `registry` schemas (§17.1).
 
-**Backups.** `BACKUP_TABLE_CONFIG` in `lib/services/backupService.ts` is the single source of truth for what `/admin/backup` exports and in what order — FK-safe (a table appears only after every table it references), because "replace" restore inserts top-to-bottom but deletes bottom-to-top. Bump the export format `version` (see the comment above it) when adding/renaming a table or a backed-up column. Log/audit tables (`campaign_changes_log`, `state_leader_email_changes`, `state_leader_mfa_resets`, `campaign_interest_sms_log`, `legacy_report_visits`) are excluded.
+**Backups.** `BACKUP_TABLE_CONFIG` in `lib/services/backupService.ts` is the single source of truth for what `/admin/backup` exports and in what order — FK-safe (a table appears only after every table it references), because "replace" restore inserts top-to-bottom but deletes bottom-to-top. Bump the export format `version` (see the comment above it) when adding/renaming a table or a backed-up column. Log/audit tables (`campaign_changes_log`, `state_leader_email_changes`, `state_leader_mfa_resets`, `campaign_interest_sms_log`, `legacy_report_visits`) are excluded. `campaign_history` (§19.4) *is* backed up: it can't be rebuilt once the campaigns are gone.
 
 
 ### 5.2 Key Naming Conventions
@@ -868,6 +875,7 @@ There is no separate permissions module. Role logic is kept inline wherever it i
 /admin/results-metrics                Names recorded per category (TM/P/F/SP), by state/place/campaign
 /admin/check-registration            Registry lookup by mobile/email (AD + 2FA)
 /admin/stuck-leaders                  Leaders stuck on email sign-in / 2FA setup
+/admin/campaign-reconciliation        Past campaigns vs. results recorded; per-state totals, missing list, CSV (AD + 2FA)
 /admin/registered-interest            Everyone who registered interest, with Contacted checkbox
 /admin/generate-week-campaigns        "Single Week Campaigns" JPEG for a chosen date range/state
 /admin/campaign-reports               Manage every campaign report: search, filter, sort, edit State/Location/Leader (audited)
@@ -1128,6 +1136,8 @@ All take an **injected Supabase client** (always `supabaseAdmin` in practice) so
 | `mfaEnrollmentService.ts` | `completeMfaEnrollment(client, { userId, email })`, `escapeLikePattern()` | Bind `user_id`, stamp `mfa_enrolled_at` (§6.5) |
 | `mfaResetService.ts` | `resetLeaderMfa(client, { leaderId, actorUserId, actorLabel })` | Admin Reset 2FA (§6.7). Client wrapper: `mfaResetClient.requestMfaReset()` |
 | `stuckLeadersService.ts` | `classifyStuckLeaders(rows, authByEmail)` (pure), `getStuckLeaders(client)` | Stuck-leaders list (§6.10). Client: `fetchStuckLeaders()` |
+| `campaignReconciliationService.ts` | `getCampaignReconciliation(client, query)` | Results reconciliation (§19.4) — past campaigns from `campaigns` + `campaign_history`, matched to `campaign_reports`/`results`. Client: `campaignReconciliationClient.fetchCampaignReconciliation()` |
+| `campaignArchiveService.ts` | `archiveCampaignsBefore(client, cutoff)`, `countRecordedNames(client, ids)`, `hasCountsOnCampaign()`, `chunk()` | Copies campaigns into `campaign_history` before the weekly refresh deletes them (§11.3, §19.4) |
 | `registrationCheckService.ts` | `parseRegistrationCheckInput`, `checkRegistration`, `normalizeNameForMatch`, `isSessionForStateLeader`, `parseContactLookupInput`, `lookupRegistrationByContact` | §18.3. Clients: `requestRegistrationCheck`, `requestAdminRegistrationLookup` |
 | `registrantEmailSuggestionService.ts` | `getSuggestedEmailByMobile(mobile)` | Best-effort registry phone match; `null` on no match or any error, never throws |
 | `interestCountsService.ts` | `getVisibleInterestCounts(userClient, adminClient, campaignIds)` | Numbers only (§6.8). Client: `fetchInterestCounts` |
@@ -1229,7 +1239,9 @@ Step 4: Back-fill any missing biweekly reference_dates
 Step 5: Call evaluateRules() for all rules
 Step 6: Insert new campaigns (skip if identical already exists)
 Step 7: Update biweekly reference_dates for next cycle
-Step 8: Delete old campaigns (before past campaign window)
+Step 8: Copy old campaigns to campaign_history (campaignArchiveService — counts, never names);
+        if the copy fails the refresh stops here and nothing is deleted
+Step 8b: Delete old campaigns (before past campaign window)
 Step 9: Prune campaign_changes_log (keep 90 days)
 Step 10: Log result to weekly_refresh_log
 ```
@@ -2125,6 +2137,16 @@ Aggregate per-campaign tallies (Partial/Full Presentations, Sinner's Prayer, Inf
 **Admin settings** — the "TWOL Campaign Report email" card on `/admin` (`CampaignReportEmailCard`): an on/off switch and four address boxes, one **Save**. Stored in `app_settings` as `campaign_report_email_enabled` (`true`/`false`, off by default) and `campaign_report_email_recipients` (comma-separated). Rules live in `campaignReportEmailSettings.ts` and are enforced both in the card and by `/api/admin/settings`: at most 4 addresses, each a plausible email (≤ 254 chars), no case-insensitive repeats, and sending can't be switched on with none listed.
 
 **Setup needed in Vercel:** `RESEND_API_KEY` (the existing Resend account; the registry Edge Function has its own copy of the key) and, if the default sender isn't right, `CAMPAIGN_REPORT_EMAIL_FROM`. The sender domain must be verified in Resend.
+
+### 19.4 Campaign Results Reconciliation (`/admin/campaign-reconciliation`)
+
+**What it answers.** Which past campaigns had results recorded against them, and which didn't. It is the first card on the `/admin` hub ("Run Reconciliation"), for full admins signed in with 2FA (`GET /api/admin/campaign-reconciliation` → `authorizeAdminRequest`).
+
+**Rules** (`lib/campaignReconciliation.ts`, pure and unit-tested). A campaign **has results** when any of these is true: a `campaign_reports` row with its `campaign_id` exists (counts of 0 still count), at least one `results` name with `category_code` P/F/SP/IR was recorded, or the old Record Results screen stored counts on the campaign row (`pp_cnt`/`fp_cnt`/`fpsp_cnt`/`ir_cnt`). Team Member (`TM`) names alone don't count. Training sessions (BOTJ/TLT, `lib/trainingCategories.ts`) are left out. Inputs (Start date, End date, State) are checked by `parseReconciliationQuery()` on the page and again in the route: both dates required and real, start ≤ end, end not after today (in Australian time, `australianToday()`), at most 366 days, state "ALL" or a state code. The default range is the four weeks up to yesterday.
+
+**Where the campaigns come from.** The Sunday weekly refresh deletes campaigns older than the past-campaign window, and their `results` names go with them (deliberately, for privacy). So before deleting, the refresh now copies each campaign into **`campaign_history`** (`campaignArchiveService.archiveCampaignsBefore()`): its details and a *count* of recorded P/F/SP/IR names, never the names. If that copy fails, the refresh throws and deletes nothing. `campaignReconciliationService.getCampaignReconciliation()` reads past campaigns in the range from both `campaigns` (not deleted yet) and `campaign_history`, counts names for the live ones, and looks up saved reports by `campaign_id` for both (reports survive the campaign's deletion). The result is the overall totals, a per-state Created / With results / Missing / % table, and the list of campaigns missing results, oldest first. Each entry in that list shows the leader with a `tel:` link, plus a **Record results** link while the campaign is still in the app. **Download CSV** exports the missing list (`buildMissingResultsCsv()`; cells starting with `= + - @` are prefixed with `'` so a spreadsheet won't run them as formulas). The response carries `coverageFrom` (earliest campaign date available). If the chosen range starts earlier, the page warns that those campaigns were deleted before history started being kept: there is no history for weeks before this feature shipped.
+
+**Setup:** run `scripts/create_campaign_history_table.sql` *before* deploying. Until the table exists, the weekly refresh stops at the copy step and deletes no old campaigns.
 
 ## 20. UI Conventions
 

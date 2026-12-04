@@ -18,6 +18,7 @@ export type BackupTableKey =
   | 'campaigns'
   | 'results'
   | 'campaign_reports'
+  | 'campaign_history'
   | 'campaign_report_location_aliases'
   | 'campaign_interest'
   | 'training_interest'
@@ -50,6 +51,7 @@ export const BACKUP_TABLE_CONFIG: BackupTableConfig[] = [
   { key: 'campaigns',              table: 'campaigns',              label: 'Campaigns',              keyField: 'id',          orderBy: [['date', true]] },
   { key: 'results',                table: 'results',                label: 'Results',                keyField: 'id',          orderBy: [['created_at', true]] },
   { key: 'campaign_reports',       table: 'campaign_reports',       label: 'Campaign Reports',       keyField: 'id',          orderBy: [['submitted_at', true]] },
+  { key: 'campaign_history',       table: 'campaign_history',       label: 'Campaign History',       keyField: 'campaign_id', orderBy: [['date', true]] },
   { key: 'campaign_report_location_aliases', table: 'campaign_report_location_aliases', label: 'Campaign Report Location Aliases', keyField: 'id', orderBy: [['location_key', true]] },
   { key: 'campaign_interest',      table: 'campaign_interest',      label: 'Campaign Interest',      keyField: 'id',          orderBy: [['created_at', true]] },
   { key: 'training_interest',      table: 'training_interest',      label: 'Training Interest',      keyField: 'id',          orderBy: [['created_at', true]] },
@@ -68,7 +70,7 @@ export type BackupData = {
 } & Partial<Record<BackupTableKey, BackupTableData>>;
 
 /** Current export format version. Bump when the set of backed-up tables changes. */
-export const BACKUP_FORMAT_VERSION = '9';
+export const BACKUP_FORMAT_VERSION = '10';
 
 export function isValidBackupFile(parsed: unknown): parsed is BackupData {
   return (

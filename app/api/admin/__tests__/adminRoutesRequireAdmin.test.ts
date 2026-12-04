@@ -35,6 +35,7 @@ const ROUTES: Array<[string, () => Promise<{ POST?: Handler; GET?: Handler; PATC
   ['campaign-reports/manage', () => import('../campaign-reports/manage/route'), 'PATCH'],
   ['campaign-reports/edit-log', () => import('../campaign-reports/edit-log/route'), 'GET'],
   ['stuck-leaders', () => import('../stuck-leaders/route'), 'GET'],
+  ['campaign-reconciliation', () => import('../campaign-reconciliation/route'), 'GET'],
   ['reset-mfa', () => import('../reset-mfa/route'), 'POST'],
   ['check-registration', () => import('../check-registration/route'), 'POST'],
   ['user-guide/upload-url', () => import('../user-guide/upload-url/route'), 'POST'],
