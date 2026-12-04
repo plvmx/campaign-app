@@ -39,9 +39,15 @@ export function chunk<T>(items: T[], size: number): T[][] {
   return out;
 }
 
-/** Whether the old Record Results screen stored any counts on the campaign row. */
+/**
+ * Whether the old Record Results screen stored any counts on the campaign row.
+ * The columns default to 0 (scripts/add_count_fields_to_campaigns.sql), so 0
+ * is indistinguishable from "never recorded" — only a count above 0 counts.
+ * (That screen derived these counts from the names typed, so a real result
+ * also has names in `results`.)
+ */
 export function hasCountsOnCampaign(c: { pp_cnt?: number | null; fp_cnt?: number | null; fpsp_cnt?: number | null; ir_cnt?: number | null }): boolean {
-  return [c.pp_cnt, c.fp_cnt, c.fpsp_cnt, c.ir_cnt].some((v) => v !== null && v !== undefined);
+  return [c.pp_cnt, c.fp_cnt, c.fpsp_cnt, c.ir_cnt].some((v) => typeof v === 'number' && v > 0);
 }
 
 /** Number of P/F/SP/IR `results` names per campaign id (ids with none are absent). */
