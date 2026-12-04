@@ -53,6 +53,18 @@ describe('getCampaignReconciliation', () => {
     expect(result.coverageFrom).toBe('2026-11-03');
   });
 
+  it('does not treat the campaigns table\'s default 0 counts as results (regression: 57/57 shown as recorded)', async () => {
+    const { client } = makeClient({
+      campaigns: [
+        { data: [live({ id: 'z1', pp_cnt: 0, fp_cnt: 0, fpsp_cnt: 0, ir_cnt: 0 }), live({ id: 'z2', pp_cnt: 0, fp_cnt: 3, fpsp_cnt: 0, ir_cnt: 0 })], error: null },
+        { data: { date: '2026-11-24' }, error: null },
+      ],
+    });
+    const result = await getCampaignReconciliation(client, QUERY);
+    expect(result.totals).toEqual({ created: 2, withResults: 1, missing: 1 });
+    expect(result.missing.map((r) => r.id)).toEqual(['z1']);
+  });
+
   it('filters both sources by the date range and the chosen state', async () => {
     const { client, builders } = makeClient({});
     await getCampaignReconciliation(client, { ...QUERY, state: 'SA' });

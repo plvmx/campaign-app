@@ -28,7 +28,7 @@ const oldCampaign = (over: Record<string, unknown> = {}) => ({
 describe('archiveCampaignsBefore', () => {
   it('copies each old campaign with its count of P/F/SP/IR names (never the names)', async () => {
     const { client, builders } = makeClient({
-      campaigns: [{ data: [oldCampaign(), oldCampaign({ id: 'c2', site: null, fp_cnt: 0 })], error: null }],
+      campaigns: [{ data: [oldCampaign(), oldCampaign({ id: 'c2', site: null, fp_cnt: 1 })], error: null }],
       results: [{ data: [{ campaign_id: 'c1' }, { campaign_id: 'c1' }], error: null }],
       campaign_history: [{ data: null, error: null }],
     });
@@ -89,9 +89,10 @@ describe('countRecordedNames', () => {
 });
 
 describe('helpers', () => {
-  it('hasCountsOnCampaign is true when any count (even 0) was stored', () => {
+  it('hasCountsOnCampaign is true only when a count above 0 was stored (columns default to 0)', () => {
     expect(hasCountsOnCampaign({ pp_cnt: null, fp_cnt: null })).toBe(false);
-    expect(hasCountsOnCampaign({ ir_cnt: 0 })).toBe(true);
+    expect(hasCountsOnCampaign({ pp_cnt: 0, fp_cnt: 0, fpsp_cnt: 0, ir_cnt: 0 })).toBe(false);
+    expect(hasCountsOnCampaign({ pp_cnt: 0, ir_cnt: 2 })).toBe(true);
   });
 
   it('chunk splits into pieces of the given size', () => {
