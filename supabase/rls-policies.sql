@@ -576,3 +576,33 @@ DROP POLICY IF EXISTS "campaign_report_edits: admin can read" ON campaign_report
 CREATE POLICY "campaign_report_edits: admin can read"
   ON campaign_report_edits FOR SELECT TO authenticated
   USING (public.is_admin());
+
+
+-- =============================================================================
+-- campaign_history  (campaign reconciliation)
+-- Summary of each campaign the weekly refresh deletes (counts only, no names).
+-- Admin read/insert (the refresh can run from the admin's browser); admin
+-- update/delete only so /admin/backup can restore it —
+-- see scripts/create_campaign_history_table.sql.
+-- =============================================================================
+ALTER TABLE campaign_history ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "campaign_history: admin can read" ON campaign_history;
+CREATE POLICY "campaign_history: admin can read"
+  ON campaign_history FOR SELECT TO authenticated
+  USING (public.is_admin());
+
+DROP POLICY IF EXISTS "campaign_history: admin can insert" ON campaign_history;
+CREATE POLICY "campaign_history: admin can insert"
+  ON campaign_history FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "campaign_history: admin can update" ON campaign_history;
+CREATE POLICY "campaign_history: admin can update"
+  ON campaign_history FOR UPDATE TO authenticated
+  USING (public.is_admin()) WITH CHECK (public.is_admin());
+
+DROP POLICY IF EXISTS "campaign_history: admin can delete" ON campaign_history;
+CREATE POLICY "campaign_history: admin can delete"
+  ON campaign_history FOR DELETE TO authenticated
+  USING (public.is_admin());

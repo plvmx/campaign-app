@@ -75,6 +75,18 @@ beforeEach(() => {
   });
 });
 
+describe('Admin hub — Campaign Results Reconciliation link', () => {
+  it('is the first card and links to /admin/campaign-reconciliation', async () => {
+    render(<AdminPage />);
+    await waitFor(() => expect(screen.getByText('Campaign Results Reconciliation')).toBeInTheDocument());
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.trim());
+    expect(headings[0]).toBe('Campaign Results Reconciliation');
+    expect(headings.indexOf('Registry Lookup')).toBe(1);
+    screen.getByRole('button', { name: 'Run Reconciliation' }).click();
+    expect(mockPush).toHaveBeenCalledWith('/admin/campaign-reconciliation');
+  });
+});
+
 describe('Admin hub — Campaign Reports link', () => {
   it('links to /admin/campaign-reports', async () => {
     render(<AdminPage />);
@@ -96,7 +108,7 @@ describe('Admin hub — Campaign Report Locations link', () => {
 });
 
 describe('Admin hub — Registry Lookup link', () => {
-  it('is the first card and links to /admin/check-registration', async () => {
+  it('comes straight after the reconciliation card and links to /admin/check-registration', async () => {
     render(<AdminPage />);
 
     await waitFor(() => expect(screen.getByText('Registry Lookup')).toBeInTheDocument());

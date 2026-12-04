@@ -3,6 +3,11 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { calculateCampaignDates, formatDateForDb } from '@/lib/campaignDates';
 import { makeQueryBuilder, type MockQueryBuilder } from './supabaseMock';
 import { runWeeklyRefresh } from '../weeklyRefreshService';
+import { archiveCampaignsBefore } from '../campaignArchiveService';
+
+// The campaign_history copy has its own tests (campaignArchiveService.test.ts);
+// here it is stubbed so each table's canned-response queue stays as it was.
+vi.mock('../campaignArchiveService', () => ({ archiveCampaignsBefore: vi.fn().mockResolvedValue(0) }));
 import type { CampaignRule } from '@/lib/types';
 
 type TableResponse = { data: unknown; error: unknown };
@@ -314,6 +319,39 @@ describe('runWeeklyRefresh', () => {
     const logBuilder = builders.weekly_refresh_log[0];
     expect(logBuilder.insert).toHaveBeenCalledWith(
       expect.objectContaining({ triggered_by: 'auto', created_by: null }),
+    );
+  });
+  it('copies old campaigns to campaign_history (cutoff = pastCampaignStart) before deleting them', async () => {
+    const { client, builders } = makeClient({
+      state_leaders: [{ data: [{ state: 'VIC' }], error: null }],
+      campaign_rules: [{ data: [], error: null }],
+      campaigns: [{ data: [], error: null }, { data: [{ id: 'old-1' }], error: null }],
+      campaign_changes_log: [{ data: [], error: null }],
+      weekly_refresh_log: [{ data: null, error: null }],
+    });
+
+    const result = await runWeeklyRefresh(client, 'user-1');
+
+    const cutoff = formatDateForDb(calculateCampaignDates().pastCampaignStart);
+    expect(vi.mocked(archiveCampaignsBefore)).toHaveBeenCalledWith(client, cutoff);
+    expect(builders.campaigns[1].delete).toHaveBeenCalled();
+    expect(result.deleted).toBe(1);
+  });
+
+  it('deletes nothing and logs the failure when the campaign_history copy fails', async () => {
+    vi.mocked(archiveCampaignsBefore).mockRejectedValueOnce(new Error('history table missing'));
+    const { client, builders } = makeClient({
+      state_leaders: [{ data: [{ state: 'VIC' }], error: null }],
+      campaign_rules: [{ data: [], error: null }],
+      campaigns: [{ data: [], error: null }],
+      weekly_refresh_log: [{ data: null, error: null }],
+    });
+
+    await expect(runWeeklyRefresh(client, 'user-1')).rejects.toThrow('history table missing');
+
+    expect(builders.campaigns.some((b) => b.delete.mock.calls.length > 0)).toBe(false);
+    expect(builders.weekly_refresh_log[0].insert).toHaveBeenCalledWith(
+      expect.objectContaining({ error_message: expect.stringContaining('history table missing') }),
     );
   });
 });
